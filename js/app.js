@@ -1,432 +1,764 @@
-/* App behaviors for PeerSupportSite
-   - Mood selector (persists to localStorage)
-   - Show wellbeing tips (JS-generated)
-   - Lightweight accessibility and simple animations
-*/
-(function () {
+/* ========================================
+   WellBeing Hub - Wellness-First JavaScript
+   ======================================== */
+
+/* ========================================
+   Data: Positivity Prompts
+   ======================================== */
+
+const POSITIVITY_PROMPTS = [
+    "What's one small thing you're grateful for today?",
+    "What did you do recently that made you proud?",
+    "How can you practice self-compassion today?",
+    "Who in your life inspires you and why?",
+    "What's a challenge you overcame recently?",
+    "What small act of kindness can you do today?",
+    "What makes you feel safe and supported?",
+    "How are you taking care of yourself this week?",
+    "What brought you joy recently?",
+    "What's something you learned about yourself?",
+    "How can you be kind to yourself today?",
+    "What do you want to feel more of this week?",
+    "What's a strength you've shown recently?",
+    "Who or what makes you feel less alone?",
+    "What does wellness look like to you?"
+];
+
+/* ========================================
+   Data: Mood Responses
+   ======================================== */
+
+const MOOD_RESPONSES = {
+    joyful: {
+        message: "That's wonderful! 🌟 Keep riding that positive wave. Share what brought you joy!",
+        color: "#48bb78"
+    },
+    calm: {
+        message: "Beautiful place to be. 💙 Notice this feeling and come back to it whenever you need.",
+        color: "#6aa7a1"
+    },
+    okay: {
+        message: "That's honest. Sometimes okay is exactly where we need to be. 🤝",
+        color: "#f4d77e"
+    },
+    stressed: {
+        message: "I see you. Take a breath—you're going to get through this. 💪 Try a mood booster activity below.",
+        color: "#ed8936"
+    },
+    struggling: {
+        message: "I'm so glad you're here. You're not alone. 💙 Please talk to someone or check our crisis resources.",
+        color: "#f56565"
+    }
+};
+
+/* ========================================
+   Data: Wellness Tips
+   ======================================== */
+
+const WELLNESS_TIPS = [
+    "Take 5 deep breaths: Breathe in for 4, hold for 4, out for 4. It calms your nervous system.",
+    "Move your body: A 10-minute walk can boost your mood and clear your mind.",
+    "Drink water: Dehydration affects mood. Stay hydrated to stay resilient.",
+    "Practice one small act of kindness: Help someone today—it boosts your happiness too.",
+    "Unplug for 15 minutes: Step away from screens and be present.",
+    "Stretch gently: Release tension from your shoulders, neck, and back.",
+    "Listen to music you love: Music has real power to shift your emotional state.",
+    "Write down one thing you did well today: Celebrate small wins.",
+    "Connect with someone: A text, call, or chat can remind you that you're supported.",
+    "Go outside for 5 minutes: Fresh air and sunlight improve mood.",
+    "Practice gratitude: Name three things you're grateful for, even tiny things.",
+    "Be kind to yourself: Talk to yourself like you'd talk to a good friend."
+];
+
+/* ========================================
+   Data: Mood Booster Activities
+   ======================================== */
+
+const MOOD_BOOSTERS = [
+    { name: "Breathing", emoji: "🌬️", hint: "4-7-8 Breathing: Inhale 4, hold 7, exhale 8. Repeat 4 times." },
+    { name: "Stretch", emoji: "🧘", hint: "Stand up and gently stretch your arms, neck, and back for 1 minute." },
+    { name: "Dance", emoji: "💃", hint: "Play your favorite song and dance freely for 2 minutes. No judgment!" },
+    { name: "Gratitude", emoji: "🙏", hint: "Name 3 things you're grateful for, big or small." },
+    { name: "Movement", emoji: "🚶", hint: "Take a 5-minute walk. Feel your feet on the ground." },
+    { name: "Water", emoji: "💧", hint: "Drink a glass of water and notice how you feel." }
+];
+
+/* ========================================
+   Initialization
+   ======================================== */
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadTheme();
+    initializeUI();
+    updateAllStats();
+    trackVisit();
+    setupEventListeners();
+    populateActivities();
+    displayNextPrompt(false);
+    displayNextTip(false);
+    renderEncouragementWall();
+    renderGratitudeHistory();
+});
+
+/* ========================================
+   Theme Management
+   ======================================== */
+
+function saveTheme(theme) {
+    localStorage.setItem('wellbeing:theme', theme);
+    applyTheme(theme);
+}
+
+function loadTheme() {
+    const theme = localStorage.getItem('wellbeing:theme') || 'light';
+    applyTheme(theme);
+}
+
+function applyTheme(theme) {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    const toggle = document.getElementById('themeToggle');
+    if (toggle) {
+        toggle.setAttribute('aria-pressed', isDark.toString());
+        toggle.textContent = isDark ? '☀️' : '🌙';
+    }
+}
+
+/* ========================================
+   Positivity Prompts
+   ======================================== */
+
+let currentPromptIndex = 0;
+
+function displayNextPrompt(showToast = true) {
+    currentPromptIndex = (currentPromptIndex + 1) % POSITIVITY_PROMPTS.length;
+    const promptEl = document.getElementById('dailyPrompt');
+    if (promptEl) {
+        promptEl.textContent = POSITIVITY_PROMPTS[currentPromptIndex];
+        if (showToast) {
+            showNotification('✨ New prompt to reflect on!');
+        }
+    }
+}
+
+/* ========================================
+   Mood Check-in
+   ======================================== */
+
+function getMood() {
+    return localStorage.getItem('wellbeing:mood') || null;
+}
+
+function saveMood(mood) {
+    localStorage.setItem('wellbeing:mood', mood);
+    saveMoodData(mood);
+    updateAllStats();
+    trackAchievement('mood_checked');
+}
+
+function saveMoodData(mood) {
+    const today = new Date().toISOString().split('T')[0];
+    let moodData = JSON.parse(localStorage.getItem('wellbeing:moodData') || '{}');
+    moodData[today] = mood;
+    localStorage.setItem('wellbeing:moodData', JSON.stringify(moodData));
+}
+
+function setupMoodButtons() {
     const moodOptions = document.getElementById('moodOptions');
-    const moodMessage = document.getElementById('moodMessage');
-    const showTipsBtn = document.getElementById('showTips');
-    const tipsList = document.getElementById('tipsList');
-    const themeToggle = document.getElementById('themeToggle');
-    const navToggle = document.getElementById('navToggle');
-    const siteNav = document.querySelector('.site-nav');
-    const journalInput = document.getElementById('journalInput');
-    const saveEntry = document.getElementById('saveEntry');
-    const moodHistory = document.getElementById('moodHistory');
-    const clearHistory = document.getElementById('clearHistory');
-    const breathBtn = document.getElementById('breathBtn');
-    const breathModal = document.getElementById('breathModal');
-    const breathText = document.getElementById('breathText');
-    const breathCounter = document.getElementById('breathCounter');
-    const stopBreath = document.getElementById('stopBreath');
-    const exportBtn = document.getElementById('exportData');
-    const importInput = document.getElementById('importData');
+    if (!moodOptions) return;
 
-    const TIPS = [
-        'Take a 5-minute breathing break: inhale slowly for 4, exhale for 6.',
-        'Try the 5-4-3-2-1 grounding exercise: name 5 things you see, 4 you can touch, 3 you hear, 2 you smell, 1 you taste.',
-        'Break tasks into smaller steps and celebrate each small win.',
-        'Reach out to a friend or study buddy — sharing can make things feel lighter.',
-        'If feelings feel overwhelming, consider contacting campus counselling or a trusted person.'
-    ];
+    const buttons = moodOptions.querySelectorAll('.mood');
+    buttons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            buttons.forEach(b => b.setAttribute('aria-pressed', 'false'));
+            btn.setAttribute('aria-pressed', 'true');
 
-    const MOOD_RESPONSES = {
-        calm: 'Nice — it sounds like you are feeling steady. Maintain small, positive routines.',
-        sad: 'I hear you. It can help to name one small thing that feels manageable right now.',
-        anxious: 'When anxiety rises, try a grounding exercise or slow breaths for a minute.',
-        stressed: 'Stress can build up. Short breaks and micro-rests can reduce pressure.',
-        neutral: 'Thanks for checking in. Small self-care steps can shift your day.'
-    };
-
-    /* Toast / temporary messages + undo support */
-    const toastContainer = document.getElementById('toastContainer');
-    function showToast(message, opts = {}) {
-        if (!toastContainer) {
-            // fallback
-            try { alert(message); } catch (e) { console.log(message); }
-            return;
-        }
-        const ttl = opts.ttl || 7000;
-        const toast = document.createElement('div'); toast.className = 'toast';
-        const msg = document.createElement('div'); msg.className = 'msg'; msg.textContent = message;
-        toast.appendChild(msg);
-        if (opts.actionLabel && typeof opts.action === 'function') {
-            const btn = document.createElement('button'); btn.className = 'undo'; btn.textContent = opts.actionLabel;
-            btn.addEventListener('click', () => { try { opts.action(); } catch (e) { /* ignore */ } finally { toast.remove(); } });
-            toast.appendChild(btn);
-        }
-        const close = document.createElement('button'); close.className = 'close'; close.innerHTML = '✕';
-        close.addEventListener('click', () => toast.remove());
-        toast.appendChild(close);
-        toastContainer.appendChild(toast);
-        if (ttl > 0) setTimeout(() => { try { toast.remove(); } catch (e) { } }, ttl);
-        return toast;
-    }
-
-    function saveMood(mood) {
-        try { localStorage.setItem('peersupport:mood', mood); }
-        catch (e) { }
-    }
-    function loadMood() {
-        try { return localStorage.getItem('peersupport:mood'); }
-        catch (e) { return null }
-    }
-
-    function setSelected(button) {
-        // clear previous
-        Array.from(moodOptions.querySelectorAll('.mood')).forEach(b => {
-            b.classList.remove('selected');
-            b.setAttribute('aria-pressed', 'false');
-        });
-        if (button) {
-            button.classList.add('selected');
-            button.setAttribute('aria-pressed', 'true');
-        }
-    }
-
-    function renderMoodMessage(mood) {
-        const text = MOOD_RESPONSES[mood] || '';
-        moodMessage.textContent = text;
-    }
-
-    // attach events to mood buttons
-    if (moodOptions) {
-        moodOptions.addEventListener('click', (e) => {
-            const btn = e.target.closest('.mood');
-            if (!btn) return;
             const mood = btn.dataset.mood;
-            setSelected(btn);
-            renderMoodMessage(mood);
             saveMood(mood);
-        });
 
-        // keyboard support
-        moodOptions.addEventListener('keydown', (e) => {
-            const focused = document.activeElement;
-            if (!focused.classList || !focused.classList.contains('mood')) return;
-            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-                e.preventDefault(); const next = focused.nextElementSibling || moodOptions.firstElementChild; next.focus();
-            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-                e.preventDefault(); const prev = focused.previousElementSibling || moodOptions.lastElementChild; prev.focus();
-            } else if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault(); focused.click();
+            const response = MOOD_RESPONSES[mood];
+            const responseEl = document.getElementById('moodResponse');
+            if (responseEl) {
+                responseEl.textContent = response.message;
+                responseEl.style.borderColor = response.color;
+                showNotification(`Mood saved: ${mood} 💭`);
             }
         });
+    });
 
-        // restore mood
-        const prev = loadMood();
-        if (prev) {
-            const btn = moodOptions.querySelector(`.mood[data-mood="${prev}"]`);
-            if (btn) setSelected(btn), renderMoodMessage(prev);
+    // Restore current mood
+    const currentMood = getMood();
+    if (currentMood) {
+        const btn = moodOptions.querySelector(`[data-mood="${currentMood}"]`);
+        if (btn) {
+            btn.setAttribute('aria-pressed', 'true');
+            const response = MOOD_RESPONSES[currentMood];
+            const responseEl = document.getElementById('moodResponse');
+            if (responseEl) {
+                responseEl.textContent = response.message;
+            }
+        }
+    }
+}
+
+/* ========================================
+   Mood Booster Activities
+   ======================================== */
+
+function populateActivities() {
+    const grid = document.getElementById('activitiesGrid');
+    if (!grid) return;
+
+    grid.innerHTML = MOOD_BOOSTERS.map(activity => `
+        <div class="activity-item" data-hint="${activity.hint}">
+            <div class="activity-emoji">${activity.emoji}</div>
+            <div class="activity-name">${activity.name}</div>
+        </div>
+    `).join('');
+
+    grid.querySelectorAll('.activity-item').forEach(item => {
+        item.addEventListener('click', () => {
+            const hint = item.dataset.hint;
+            showNotification(`${item.querySelector('.activity-emoji').textContent} ${hint}`);
+            trackAchievement('activity_completed');
+        });
+    });
+}
+
+/* ========================================
+   Encouragement Wall
+   ======================================== */
+
+function getEncouragements() {
+    return JSON.parse(localStorage.getItem('wellbeing:encouragements') || '[]');
+}
+
+function saveEncouragements(encouragements) {
+    localStorage.setItem('wellbeing:encouragements', JSON.stringify(encouragements));
+}
+
+function submitEncouragement() {
+    const input = document.getElementById('encouragementInput');
+    if (!input) return;
+
+    const message = input.value.trim();
+    if (!message) {
+        showNotification('💭 Please share a message!', { type: 'warning' });
+        return;
+    }
+
+    const encouragements = getEncouragements();
+    encouragements.unshift({
+        message: message,
+        date: new Date().toLocaleString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        })
+    });
+
+    saveEncouragements(encouragements);
+    input.value = '';
+    document.getElementById('charCount').textContent = '0';
+    renderEncouragementWall();
+    showNotification('💌 Your message sent! Thank you for spreading positivity!');
+    trackAchievement('encouragement_shared');
+}
+
+function renderEncouragementWall() {
+    const wall = document.getElementById('encouragementWall');
+    if (!wall) return;
+
+    const encouragements = getEncouragements();
+
+    if (encouragements.length === 0) {
+        wall.innerHTML = '<p style="text-align: center; color: var(--text-light); padding: var(--spacing-lg);">Be the first to share encouragement! 💌</p>';
+        return;
+    }
+
+    wall.innerHTML = encouragements.slice(0, 12).map(enc => `
+        <div class="encouragement-message">
+            <p>${escapeHtml(enc.message)}</p>
+            <div class="message-date">${enc.date}</div>
+        </div>
+    `).join('');
+}
+
+function setupEncouragementForm() {
+    const input = document.getElementById('encouragementInput');
+    const counter = document.getElementById('charCount');
+    const btn = document.getElementById('submitEncouragement');
+
+    if (input) {
+        input.addEventListener('input', () => {
+            counter.textContent = input.value.length;
+        });
+    }
+
+    if (btn) {
+        btn.addEventListener('click', submitEncouragement);
+        input.addEventListener('keydown', (e) => {
+            if (e.ctrlKey && e.key === 'Enter') submitEncouragement();
+        });
+    }
+}
+
+/* ========================================
+   Gratitude Journal
+   ======================================== */
+
+function getGratitudeEntries() {
+    return JSON.parse(localStorage.getItem('wellbeing:gratitude') || '[]');
+}
+
+function saveGratitudeEntries(entries) {
+    localStorage.setItem('wellbeing:gratitude', JSON.stringify(entries));
+}
+
+function submitGratitude() {
+    const input = document.getElementById('gratitudeInput');
+    if (!input) return;
+
+    const text = input.value.trim();
+    if (!text) {
+        showNotification('📔 Please write a reflection!', { type: 'warning' });
+        return;
+    }
+
+    const entries = getGratitudeEntries();
+    const today = new Date().toLocaleDateString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+    });
+
+    entries.unshift({
+        date: today,
+        text: text
+    });
+
+    saveGratitudeEntries(entries);
+    input.value = '';
+    document.getElementById('gratCount').textContent = '0';
+    renderGratitudeHistory();
+    showNotification('💝 Gratitude saved! Remember this moment.');
+    trackAchievement('gratitude_written');
+}
+
+function renderGratitudeHistory() {
+    const list = document.getElementById('gratitudeList');
+    if (!list) return;
+
+    const entries = getGratitudeEntries();
+
+    if (entries.length === 0) {
+        list.innerHTML = '<p style="color: var(--text-light); font-style: italic;">Start your journey with your first reflection. 💝</p>';
+        return;
+    }
+
+    list.innerHTML = entries.slice(0, 5).map((entry, idx) => `
+        <div class="gratitude-entry">
+            <div class="entry-date">${entry.date}</div>
+            <div class="entry-text">${escapeHtml(entry.text)}</div>
+            <button class="delete-entry" data-index="${idx}">Delete</button>
+        </div>
+    `).join('');
+
+    list.querySelectorAll('.delete-entry').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const idx = parseInt(btn.dataset.index);
+            entries.splice(idx, 1);
+            saveGratitudeEntries(entries);
+            renderGratitudeHistory();
+            showNotification('Entry removed.');
+        });
+    });
+}
+
+function setupGratitudeForm() {
+    const input = document.getElementById('gratitudeInput');
+    const counter = document.getElementById('gratCount');
+    const btn = document.getElementById('submitGratitude');
+
+    if (input) {
+        input.addEventListener('input', () => {
+            counter.textContent = input.value.length;
+        });
+    }
+
+    if (btn) {
+        btn.addEventListener('click', submitGratitude);
+        input.addEventListener('keydown', (e) => {
+            if (e.ctrlKey && e.key === 'Enter') submitGratitude();
+        });
+    }
+}
+
+/* ========================================
+   Wellness Stats
+   ======================================== */
+
+function updateAllStats() {
+    updateMoodCheckCount();
+    updateGratitudeCount();
+    updateEncouragementCount();
+    updateStreak();
+}
+
+function updateMoodCheckCount() {
+    const moodData = JSON.parse(localStorage.getItem('wellbeing:moodData') || '{}');
+    const count = Object.keys(moodData).length;
+    const el = document.getElementById('statMoodChecks');
+    if (el) el.textContent = count;
+}
+
+function updateGratitudeCount() {
+    const entries = getGratitudeEntries();
+    const el = document.getElementById('statGratitude');
+    if (el) el.textContent = entries.length;
+}
+
+function updateEncouragementCount() {
+    const encouragements = getEncouragements();
+    const el = document.getElementById('statEncouragement');
+    if (el) el.textContent = encouragements.length;
+}
+
+function updateStreak() {
+    const visits = JSON.parse(localStorage.getItem('wellbeing:visits') || '[]');
+    let streak = 0;
+
+    const today = new Date();
+    for (let i = 0; i < 365; i++) {
+        const checkDate = new Date(today);
+        checkDate.setDate(checkDate.getDate() - i);
+        const dateStr = checkDate.toISOString().split('T')[0];
+
+        if (visits.includes(dateStr)) {
+            streak++;
+        } else if (i > 0) {
+            break;
         }
     }
 
-    // Tips toggling and random tip generation (show one random tip)
-    if (showTipsBtn && tipsList) {
-        showTipsBtn.addEventListener('click', () => {
-            const showing = !tipsList.hidden;
-            if (showing) {
-                tipsList.hidden = true;
-                showTipsBtn.textContent = 'View Wellbeing Tips';
-            } else {
-                // choose a random tip
-                const idx = Math.floor(Math.random() * TIPS.length);
-                const tip = TIPS[idx];
-                tipsList.innerHTML = '';
-                const li = document.createElement('li');
-                li.textContent = tip;
-                tipsList.appendChild(li);
-                tipsList.hidden = false;
-                showTipsBtn.textContent = 'Hide Tip';
-                // smooth reveal and move into view
-                tipsList.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            }
-        });
-        // keyboard: Enter/Space on button already handled by browser
-    }
+    const el = document.getElementById('streakCount');
+    if (el) el.textContent = streak;
+}
 
-    // Mobile nav toggle
-    if (navToggle && siteNav) {
-        navToggle.addEventListener('click', () => {
-            const open = siteNav.classList.toggle('open');
-            navToggle.setAttribute('aria-expanded', String(open));
-        });
-        // close menu when a nav link is clicked
-        siteNav.addEventListener('click', (e) => { if (e.target.tagName === 'A') { siteNav.classList.remove('open'); navToggle.setAttribute('aria-expanded', 'false'); } });
-        // close on escape
-        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { siteNav.classList.remove('open'); navToggle.setAttribute('aria-expanded', 'false'); } });
-    }
+/* ========================================
+   Wellness Tips
+   ======================================== */
 
-    /* Theme (dark) */
-    function saveTheme(t) {
-        try { localStorage.setItem('peersupport:theme', t); } catch (e) { }
-    }
-    function loadTheme() { try { return localStorage.getItem('peersupport:theme'); } catch (e) { return null } }
-    function applyTheme(t) {
-        const on = t === 'dark';
-        document.documentElement.classList.toggle('dark', on);
-        if (themeToggle) themeToggle.setAttribute('aria-pressed', String(on));
-    }
-    if (themeToggle) {
-        const saved = loadTheme();
-        applyTheme(saved || 'light');
-        themeToggle.addEventListener('click', () => {
-            const isDark = document.documentElement.classList.toggle('dark');
-            saveTheme(isDark ? 'dark' : 'light');
-            themeToggle.setAttribute('aria-pressed', String(isDark));
-        });
-    }
+let currentTipIndex = 0;
 
-    /* Journal / history */
-    function loadJournal() {
-        try { const raw = localStorage.getItem('peersupport:journal'); if (!raw) return []; return JSON.parse(raw); } catch (e) { return [] }
-    }
-    function saveJournal(arr) {
-        try { localStorage.setItem('peersupport:journal', JSON.stringify(arr)); } catch (e) { }
-    }
-    function renderHistory() {
-        if (!moodHistory) return;
-        const items = loadJournal();
-        moodHistory.innerHTML = '';
-        items.slice().reverse().forEach(it => {
-            const li = document.createElement('li');
-            const t = document.createElement('time'); t.textContent = new Date(it.when).toLocaleString();
-            li.appendChild(t);
-            const p = document.createElement('div'); p.textContent = `${it.mood ? '[' + it.mood + '] ' : ''}${it.note || ''}`;
-            li.appendChild(p);
-            moodHistory.appendChild(li);
-        });
-    }
-    if (saveEntry) {
-        saveEntry.addEventListener('click', () => {
-            const note = (journalInput && journalInput.value || '').trim();
-            const selected = moodOptions && moodOptions.querySelector('.mood.selected');
-            const mood = selected ? selected.dataset.mood : 'unspecified';
-            const arr = loadJournal();
-            arr.push({ when: new Date().toISOString(), mood, note });
-            // keep only recent 60
-            if (arr.length > 60) arr.splice(0, arr.length - 60);
-            saveJournal(arr);
-            renderHistory();
-            if (journalInput) journalInput.value = '';
-            showToast('Entry saved', { ttl: 3000 });
-        });
-    }
-    // Undoable clear for journal
-    let lastClearedJournal = null;
-    let lastClearedTimer = null;
-    if (clearHistory) {
-        clearHistory.addEventListener('click', () => {
-            const arr = loadJournal();
-            if (!arr || !arr.length) { showToast('No entries to clear', { ttl: 2500 }); return; }
-            // backup
-            lastClearedJournal = arr.slice();
-            saveJournal([]);
-            renderHistory();
-            // offer undo
-            if (lastClearedTimer) { clearTimeout(lastClearedTimer); lastClearedTimer = null; }
-            lastClearedTimer = setTimeout(() => { lastClearedJournal = null; lastClearedTimer = null; }, 8000);
-            showToast('History cleared', {
-                actionLabel: 'Undo', action: () => {
-                    if (lastClearedJournal) { saveJournal(lastClearedJournal); renderHistory(); lastClearedJournal = null; if (lastClearedTimer) { clearTimeout(lastClearedTimer); lastClearedTimer = null; } showToast('History restored', { ttl: 3000 }); }
-                }, ttl: 8000
-            });
-        });
-    }
-    renderHistory();
-
-    /* Testimonials (student stories) and Quotes (micro-blog) */
-    const testimonialsList = document.getElementById('testimonialsList');
-    const testimonialForm = document.getElementById('testimonialForm');
-    const addTestimonialBtn = document.getElementById('addTestimonial');
-    const testName = document.getElementById('testName');
-    const testText = document.getElementById('testText');
-
-    const quotesListEl = document.getElementById('quotesList');
-    const quoteForm = document.getElementById('quoteForm');
-    const addQuoteBtn = document.getElementById('addQuote');
-    const quoteName = document.getElementById('quoteName');
-    const quoteText = document.getElementById('quoteText');
-
-    function loadTestimonials() { try { const raw = localStorage.getItem('peersupport:testimonials'); return raw ? JSON.parse(raw) : []; } catch (e) { return [] } }
-    function saveTestimonials(arr) { try { localStorage.setItem('peersupport:testimonials', JSON.stringify(arr)); } catch (e) { } }
-    function loadQuotes() { try { const raw = localStorage.getItem('peersupport:quotes'); return raw ? JSON.parse(raw) : []; } catch (e) { return [] } }
-    function saveQuotes(arr) { try { localStorage.setItem('peersupport:quotes', JSON.stringify(arr)); } catch (e) { } }
-
-    function createAvatar(name) {
-        const initial = (name || '').trim().charAt(0).toUpperCase() || '?';
-        const el = document.createElement('div'); el.className = 'avatar'; el.textContent = initial; return el;
-    }
-
-    function renderTestimonialItem(item) {
-        const li = document.createElement('li'); li.className = 'testimonial';
-        const avatar = createAvatar(item.name);
-        const body = document.createElement('div'); body.className = 'body';
-        const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = `${item.name ? item.name : 'Anonymous'} — ${new Date(item.when).toLocaleDateString()}`;
-        const p = document.createElement('div'); p.textContent = item.text;
-        body.appendChild(meta); body.appendChild(p);
-        li.appendChild(avatar); li.appendChild(body);
-        return li;
-    }
-
-    function renderQuoteItem(item) {
-        const li = document.createElement('li'); li.className = 'quote';
-        const avatar = createAvatar(item.name);
-        const body = document.createElement('div'); body.className = 'body';
-        const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = `${item.name ? item.name : 'Anonymous'} — ${new Date(item.when).toLocaleDateString()}`;
-        const p = document.createElement('div'); p.textContent = item.text;
-        body.appendChild(meta); body.appendChild(p);
-        li.appendChild(avatar); li.appendChild(body);
-        return li;
-    }
-
-    function renderTestimonials() {
-        if (!testimonialsList) return;
-        const arr = loadTestimonials(); testimonialsList.innerHTML = '';
-        arr.slice().reverse().forEach(it => testimonialsList.appendChild(renderTestimonialItem(it)));
-    }
-    function renderQuotes() {
-        if (!quotesListEl) return;
-        const arr = loadQuotes(); quotesListEl.innerHTML = '';
-        arr.slice().reverse().forEach(it => quotesListEl.appendChild(renderQuoteItem(it)));
-    }
-
-    if (addTestimonialBtn && testimonialForm) {
-        testimonialForm.addEventListener('submit', (e) => {
-            e.preventDefault();
-            const name = (testName.value || '').trim();
-            const text = (testText.value || '').trim();
-            if (!text) { showToast('Please enter a short message', { ttl: 2500 }); return; }
-            if (text.length > 600) { showToast('Please shorten your testimonial to under 600 characters.', { ttl: 3500 }); return; }
-            const arr = loadTestimonials(); arr.push({ when: new Date().toISOString(), name: name || 'Anonymous', text });
-            saveTestimonials(arr);
-            testText.value = '';
-            testName.value = '';
-            renderTestimonials();
-            showToast('Thank you — story shared', { ttl: 3500 });
-        });
-    }
-    if (addQuoteBtn && quoteForm) {
-        quoteForm.addEventListener('submit', (e) => {
-            e.preventDefault();
-            const name = (quoteName.value || '').trim();
-            const text = (quoteText.value || '').trim();
-            if (!text) { showToast('Please enter a quote', { ttl: 2500 }); return; }
-            if (text.length > 140) { showToast('Quote too long (max 140 characters).', { ttl: 3500 }); return; }
-            const arr = loadQuotes(); arr.push({ when: new Date().toISOString(), name: name || 'Anonymous', text });
-            saveQuotes(arr);
-            quoteText.value = '';
-            quoteName.value = '';
-            renderQuotes();
-            showToast('Quote posted', { ttl: 3000 });
-        });
-    }
-
-    renderTestimonials(); renderQuotes();
-
-    /* Guided breathing */
-    let breathTimer = null;
-    let breathPhase = 0;
-    const BREATH_STEPS = [{ label: 'Breathe in', seconds: 4 }, { label: 'Breathe out', seconds: 6 }];
-    const BREATH_CYCLES = 4;
-    function showModal(show) { if (!breathModal) return; breathModal.setAttribute('aria-hidden', String(!show)); }
-    function stopBreathingRoutine() { if (breathTimer) { clearTimeout(breathTimer); breathTimer = null; } showModal(false); if (breathCounter) breathCounter.textContent = ''; if (breathText) breathText.textContent = ''; }
-    function startBreathing() {
-        if (!breathModal) return; showModal(true); breathPhase = 0; let cycle = 0;
-        function step() {
-            const s = BREATH_STEPS[breathPhase % BREATH_STEPS.length];
-            breathText.textContent = s.label;
-            let sec = s.seconds;
-            breathCounter.textContent = sec;
-            function tick() {
-                sec -= 1; if (sec >= 0) { breathCounter.textContent = sec; breathTimer = setTimeout(tick, 1000); } else {
-                    breathPhase += 1; if (breathPhase % BREATH_STEPS.length === 0) cycle += 1;
-                    if (cycle >= BREATH_CYCLES) { stopBreathingRoutine(); } else { step(); }
-                }
-            }
-            breathTimer = setTimeout(tick, 1000);
+function displayNextTip(showToast = true) {
+    currentTipIndex = (currentTipIndex + 1) % WELLNESS_TIPS.length;
+    const tipEl = document.getElementById('wellnessTip');
+    if (tipEl) {
+        tipEl.textContent = WELLNESS_TIPS[currentTipIndex];
+        if (showToast) {
+            showNotification('💡 New wellness tip!');
         }
-        step();
     }
-    if (breathBtn) { breathBtn.addEventListener('click', () => startBreathing()); }
-    if (stopBreath) { stopBreath.addEventListener('click', () => stopBreathingRoutine()); }
-    if (breathModal) { breathModal.addEventListener('click', (e) => { if (e.target === breathModal) stopBreathingRoutine(); }); }
+}
 
-    // ensure breathing timer is cleared on page unload to avoid orphaned timers
-    window.addEventListener('beforeunload', () => { if (breathTimer) { clearTimeout(breathTimer); breathTimer = null; } });
+/* ========================================
+   Visit Tracking
+   ======================================== */
 
-    // Export / Import user data (local only). Keys: journal, testimonials, quotes, mood, theme
-    function gatherExport() {
+function trackVisit() {
+    const today = new Date().toISOString().split('T')[0];
+    const visits = JSON.parse(localStorage.getItem('wellbeing:visits') || '[]');
+
+    if (!visits.includes(today)) {
+        visits.push(today);
+        localStorage.setItem('wellbeing:visits', JSON.stringify(visits));
+        trackAchievement('visited');
+    }
+
+    updateStreak();
+}
+
+/* ========================================
+   Achievement Tracking
+   ======================================== */
+
+const ACHIEVEMENTS = {
+    mood_checked: 'Check in with your mood',
+    gratitude_written: 'Write a gratitude entry',
+    encouragement_shared: 'Share encouragement',
+    activity_completed: 'Try a mood booster',
+    visited: 'Visit the hub'
+};
+
+function trackAchievement(type) {
+    const achievements = JSON.parse(localStorage.getItem('wellbeing:achievements') || '{}');
+
+    if (!achievements[type]) {
+        achievements[type] = true;
+        localStorage.setItem('wellbeing:achievements', JSON.stringify(achievements));
+
+        const name = ACHIEVEMENTS[type];
+        showNotification(`🎉 Achievement Unlocked: ${name}!`, { duration: 3000 });
+    }
+}
+
+/* ========================================
+   Flowise API Integration
+   ======================================== */
+
+// Flowise chatbot API endpoint
+const FLOWISE_API_URL = "https://cloud.flowiseai.com/api/v1/prediction/e4723add-ad6f-4995-aca3-bfa8af411463";
+
+/**
+ * Query Flowise chatbot API
+ * @param {string} question - The user's message
+ * @returns {Promise<Object>} - API response with bot answer
+ */
+async function queryFlowise(question) {
+    try {
+        const response = await fetch(FLOWISE_API_URL, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ question: question })
+        });
+
+        if (!response.ok) {
+            throw new Error(`API error: ${response.status}`);
+        }
+
+        const result = await response.json();
+        return result;
+    } catch (error) {
+        console.error('Flowise API error:', error);
         return {
-            mood: loadMood(),
-            theme: loadTheme(),
-            journal: loadJournal(),
-            testimonials: loadTestimonials(),
-            quotes: loadQuotes(),
-            exportedAt: new Date().toISOString()
+            text: "I'm here to support you. If the connection is having trouble, please try again or reach out to campus counseling.",
+            error: true
         };
     }
-    function doExport() {
-        try {
-            const data = gatherExport();
-            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `peersupportsite-export-${new Date().toISOString().slice(0, 10)}.json`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            URL.revokeObjectURL(url);
-            showToast('Export downloaded', { ttl: 3000 });
-        } catch (err) { showToast('Export failed: ' + (err && err.message)); }
+}
+
+/* ========================================
+   Chatbot Integration
+   ======================================== */
+
+function setupChatbot() {
+    const openBtn = document.getElementById('openChatBtn');
+    const toggle = document.getElementById('chatToggle');
+    const closeBtn = document.getElementById('chatClose');
+    const sendBtn = document.getElementById('chatSend');
+    const input = document.getElementById('chatInput');
+    const panel = document.getElementById('chatPanel');
+
+    if (openBtn) {
+        openBtn.addEventListener('click', () => {
+            if (panel) {
+                panel.removeAttribute('hidden');
+                toggle.setAttribute('aria-expanded', 'true');
+                if (input) input.focus();
+            }
+        });
     }
 
-    function handleImportFile(file) {
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            try {
-                const obj = JSON.parse(String(e.target.result || 'null'));
-                if (!obj) { showToast('Imported file appears empty or invalid.'); return; }
-                const proceed = confirm('Importing will overwrite local entries for journal, testimonials, quotes, mood and theme. Proceed?');
-                if (!proceed) return;
-                if (obj.journal) saveJournal(obj.journal);
-                if (obj.testimonials) saveTestimonials(obj.testimonials);
-                if (obj.quotes) saveQuotes(obj.quotes);
-                if (obj.mood) saveMood(obj.mood);
-                if (obj.theme) { saveTheme(obj.theme); applyTheme(obj.theme); }
-                renderHistory(); renderTestimonials(); renderQuotes();
-                // restore selected mood visually
-                try {
-                    const prev = loadMood();
-                    if (prev && moodOptions) {
-                        const btn = moodOptions.querySelector(`.mood[data-mood="${prev}"]`);
-                        if (btn) setSelected(btn), renderMoodMessage(prev);
-                    }
-                } catch (er) { }
-                showToast('Import complete', { ttl: 3500 });
-            } catch (err) { showToast('Import failed: ' + (err && err.message)); }
-        };
-        reader.readAsText(file);
+    if (toggle) {
+        toggle.addEventListener('click', () => {
+            const isHidden = panel.hasAttribute('hidden');
+            if (isHidden) {
+                panel.removeAttribute('hidden');
+                toggle.setAttribute('aria-expanded', 'true');
+            } else {
+                panel.setAttribute('hidden', '');
+                toggle.setAttribute('aria-expanded', 'false');
+            }
+        });
     }
 
-    if (exportBtn) { exportBtn.addEventListener('click', doExport); }
-    if (importInput) { importInput.addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) handleImportFile(f); e.target.value = ''; }); }
+    if (closeBtn) {
+        closeBtn.addEventListener('click', () => {
+            panel.setAttribute('hidden', '');
+            toggle.setAttribute('aria-expanded', 'false');
+        });
+    }
 
-    // lightweight reveal on scroll for cards
-    if ('IntersectionObserver' in window) {
-        const obs = new IntersectionObserver((entries) => {
-            entries.forEach(e => {
-                if (e.isIntersecting) { e.target.classList.add('reveal'); obs.unobserve(e.target); }
+    if (sendBtn) {
+        sendBtn.addEventListener('click', sendChatMessage);
+    }
+
+    if (input) {
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendChatMessage();
+            }
+        });
+    }
+
+    trackAchievement('visited');
+}
+
+async function sendChatMessage() {
+    const input = document.getElementById('chatInput');
+    const messages = document.getElementById('chatMessages');
+
+    const message = input.value.trim();
+    if (!message) return;
+
+    // Add user message
+    addChatMessage(message, 'user');
+    input.value = '';
+
+    // Show thinking indicator
+    addChatMessage('Thinking...', 'bot');
+
+    try {
+        // Query Flowise API
+        const result = await queryFlowise(message);
+
+        // Extract bot message from response
+        const botMessage = result.text || result.message || result.answer || "I'm here to support you. Please try again.";
+
+        // Remove thinking indicator
+        const lastMsg = messages.lastChild;
+        if (lastMsg && lastMsg.textContent.includes('Thinking')) {
+            lastMsg.remove();
+        }
+
+        // Add bot response
+        addChatMessage(botMessage, 'bot');
+
+        // Track chatbot usage
+        trackAchievement('visited');
+    } catch (error) {
+        console.error('Chat error:', error);
+        const lastMsg = messages.lastChild;
+        if (lastMsg) lastMsg.remove();
+        addChatMessage("I'm here to support you. Please try again.", 'bot');
+    }
+
+    messages.scrollTop = messages.scrollHeight;
+}
+
+function addChatMessage(text, sender) {
+    const messagesEl = document.getElementById('chatMessages');
+    if (!messagesEl) return;
+
+    const messageEl = document.createElement('div');
+    messageEl.className = `message ${sender}`;
+    messageEl.innerHTML = `<div class="message-content">${escapeHtml(text)}</div>`;
+    messagesEl.appendChild(messageEl);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+/* ========================================
+   Utilities
+   ======================================== */
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+function showNotification(message, options = {}) {
+    const type = options.type || 'success';
+    const duration = options.duration || 2000;
+
+    const notification = document.createElement('div');
+    notification.className = `notification notification-${type}`;
+    notification.textContent = message;
+    notification.style.cssText = `
+        position: fixed;
+        bottom: 20px;
+        left: 20px;
+        background: var(--primary);
+        color: white;
+        padding: 1rem 1.5rem;
+        border-radius: 8px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        z-index: 999;
+        animation: slideIn 0.3s ease-out;
+        font-weight: 500;
+        max-width: 300px;
+    `;
+
+    document.body.appendChild(notification);
+
+    setTimeout(() => {
+        notification.style.animation = 'slideOut 0.3s ease-in';
+        setTimeout(() => notification.remove(), 300);
+    }, duration);
+}
+
+/* ========================================
+   Navigation
+   ======================================== */
+
+function setupNavigation() {
+    const toggle = document.getElementById('navToggle');
+    const nav = document.querySelector('.site-nav');
+
+    if (toggle && nav) {
+        toggle.addEventListener('click', () => {
+            nav.classList.toggle('active');
+            const isActive = nav.classList.contains('active');
+            toggle.setAttribute('aria-expanded', isActive.toString());
+        });
+
+        nav.querySelectorAll('a').forEach(link => {
+            link.addEventListener('click', () => {
+                nav.classList.remove('active');
+                toggle.setAttribute('aria-expanded', 'false');
             });
-        }, { threshold: 0.12 });
-        document.querySelectorAll('.card').forEach(c => obs.observe(c));
+        });
+    }
+}
+
+/* ========================================
+   Event Listeners Setup
+   ======================================== */
+
+function setupEventListeners() {
+    // Theme toggle
+    const themeToggle = document.getElementById('themeToggle');
+    if (themeToggle) {
+        themeToggle.addEventListener('click', () => {
+            const isDark = document.documentElement.classList.contains('dark');
+            saveTheme(isDark ? 'light' : 'dark');
+        });
     }
 
-    // expose for debugging and small API
-    window.PeerSupportSite = { TIPS, MOOD_RESPONSES, startBreathing, stopBreathingRoutine, renderHistory };
+    // Prompts and tips
+    const nextPromptBtn = document.getElementById('nextPrompt');
+    if (nextPromptBtn) {
+        nextPromptBtn.addEventListener('click', () => displayNextPrompt(true));
+    }
 
-})();
+    const nextTipBtn = document.getElementById('nextTip');
+    if (nextTipBtn) {
+        nextTipBtn.addEventListener('click', () => displayNextTip(true));
+    }
 
+    // Forms
+    setupMoodButtons();
+    setupEncouragementForm();
+    setupGratitudeForm();
+
+    // Chatbot
+    setupChatbot();
+
+    // Navigation
+    setupNavigation();
+}
+
+/* ========================================
+   Initialize UI
+   ======================================== */
+
+function initializeUI() {
+    displayNextPrompt(false);
+    displayNextTip(false);
+}
